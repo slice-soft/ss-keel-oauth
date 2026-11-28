@@ -85,7 +85,6 @@ func TestAddon_Manifest_EnvVars_ExpectedKeys(t *testing.T) {
 		"OAUTH_GITLAB_CLIENT_SECRET",
 		"OAUTH_REDIRECT_BASE_URL",
 		"OAUTH_ROUTE_PREFIX",
-		"OAUTH_ENABLED_PROVIDERS",
 		"OAUTH_REDIRECT_ON_SUCCESS",
 		"OAUTH_REDIRECT_TOKEN_PARAM",
 	}
@@ -137,7 +136,6 @@ func TestAddon_Manifest_ConfigKeysAndDefaults(t *testing.T) {
 		"OAUTH_GITLAB_CLIENT_SECRET": "oauth.gitlab.client-secret",
 		"OAUTH_REDIRECT_BASE_URL":    "oauth.redirect-base-url",
 		"OAUTH_ROUTE_PREFIX":         "oauth.route-prefix",
-		"OAUTH_ENABLED_PROVIDERS":    "oauth.enabled-providers",
 		"OAUTH_REDIRECT_ON_SUCCESS":  "oauth.redirect-on-success",
 		"OAUTH_REDIRECT_TOKEN_PARAM": "oauth.redirect-token-param",
 	}
