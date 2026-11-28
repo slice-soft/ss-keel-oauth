@@ -37,7 +37,6 @@ func (o *OAuth) Manifest() contracts.AddonManifest {
 			{Key: "OAUTH_GITLAB_CLIENT_SECRET", ConfigKey: "oauth.gitlab.client-secret", Description: "GitLab OAuth2 client secret", Required: false, Secret: true, Source: "oauth"},
 			{Key: "OAUTH_REDIRECT_BASE_URL", ConfigKey: "oauth.redirect-base-url", Description: "Base URL for OAuth2 callback redirects", Required: false, Secret: false, Default: "http://127.0.0.1:7331", Source: "oauth"},
 			{Key: "OAUTH_ROUTE_PREFIX", ConfigKey: "oauth.route-prefix", Description: "Route prefix for OAuth login and callback routes", Required: false, Secret: false, Default: "/auth", Source: "oauth"},
-			{Key: "OAUTH_ENABLED_PROVIDERS", ConfigKey: "oauth.enabled-providers", Description: "Optional comma-separated list of providers to enable", Required: false, Secret: false, Source: "oauth"},
 			{Key: "OAUTH_REDIRECT_ON_SUCCESS", ConfigKey: "oauth.redirect-on-success", Description: "Frontend URL to redirect after successful login (if set, returns JWT as query param instead of JSON)", Required: false, Secret: false, Source: "oauth"},
 			{Key: "OAUTH_REDIRECT_TOKEN_PARAM", ConfigKey: "oauth.redirect-token-param", Description: "Query parameter name used for redirect mode", Required: false, Secret: false, Default: "token", Source: "oauth"},
 		},
