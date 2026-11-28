@@ -9,6 +9,9 @@
     "depends_on": [
         "jwt"
     ],
+    "panel": {
+        "register": "oauthManager"
+    },
     "steps": [
         {
             "type": "go_get",
