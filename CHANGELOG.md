@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/slice-soft/ss-keel-oauth/compare/v1.11.0...v1.11.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* stop advertising OAUTH_ENABLED_PROVIDERS ([#33](https://github.com/slice-soft/ss-keel-oauth/issues/33)) ([901bd38](https://github.com/slice-soft/ss-keel-oauth/commit/901bd38c0ee5d03ca0ab7bdf02cf9c56796c0462))
+
 ## [1.11.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.10.0...v1.11.0) (2026-05-08)
 
 
