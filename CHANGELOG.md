@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.13.0...v1.14.0) (2026-11-30)
+
+
+### Features
+
+* trace the calls to the OAuth provider ([#40](https://github.com/slice-soft/ss-keel-oauth/issues/40)) ([89d1e5f](https://github.com/slice-soft/ss-keel-oauth/commit/89d1e5f6fafccc171afc033f5f8a93d659290ef1))
+
 ## [1.13.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.12.0...v1.13.0) (2026-11-30)
 
 
