@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/slice-soft/ss-keel-oauth/compare/v1.14.0...v1.14.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** require Go 1.25.0 again ([#42](https://github.com/slice-soft/ss-keel-oauth/issues/42)) ([3b4e0b7](https://github.com/slice-soft/ss-keel-oauth/commit/3b4e0b779150bd1323274d1e899ccdc4d416b3ee))
+
 ## [1.14.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.13.0...v1.14.0) (2026-11-30)
 
 
