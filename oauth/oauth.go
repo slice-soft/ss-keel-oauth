@@ -145,7 +145,7 @@ func (o *OAuth) CallbackHandler(name ProviderName) func(*httpx.Ctx) error {
 			return fail(fiber.StatusUnauthorized, "oauth state mismatch")
 		}
 
-		ctx, cancel := context.WithTimeout(c.UserContext(), o.httpTimeout())
+		ctx, cancel := context.WithTimeout(withTracedClient(c.UserContext()), o.httpTimeout())
 		defer cancel()
 
 		token, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))

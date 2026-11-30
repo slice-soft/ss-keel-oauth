@@ -150,7 +150,7 @@ Link accounts only by a **verified** email: `UserInfo.EmailVerified` is false wh
 
 - **CSRF (state)**: the login sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` when the callback URL is HTTPS) scoped to the callback path. The callback accepts only the state it holds, then clears it, so a state works once and only in the browser that started the login.
 - **PKCE (S256)**: the authorization code is bound to a verifier stored in that cookie; a stolen code cannot be exchanged elsewhere.
-- Calls to the provider use the request context with a 10s timeout (`HTTPTimeout`).
+- Calls to the provider use the request context with a 10s timeout (`HTTPTimeout`) and appear as client spans (`POST /oauth/token`, `GET …/user`) under the callback when ss-keel-otel is installed — method, host and path only, never codes or tokens.
 - Token responses carry `Cache-Control: no-store`; redirects carry `Referrer-Policy: no-referrer`.
 
 ---
