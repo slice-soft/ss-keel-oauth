@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.12.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.11.1...v1.12.0) (2026-11-30)
+
+
+### Features
+
+* verify OAuth state, PKCE, OnLogin and verified emails ([#36](https://github.com/slice-soft/ss-keel-oauth/issues/36)) ([c5d838e](https://github.com/slice-soft/ss-keel-oauth/commit/c5d838e245cbbe27d2430dc94582711492641582))
+
+
+### Bug Fixes
+
+* verify OAuth state, add PKCE, map logins to local users ([c5d838e](https://github.com/slice-soft/ss-keel-oauth/commit/c5d838e245cbbe27d2430dc94582711492641582))
+
 ## [1.11.1](https://github.com/slice-soft/ss-keel-oauth/compare/v1.11.0...v1.11.1) (2026-11-28)
 
 
