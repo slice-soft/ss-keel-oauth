@@ -55,7 +55,7 @@ type githubEmailEntry struct {
 func (p *githubProvider) userInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error) {
 	client := p.cfg.Client(ctx, token)
 
-	resp, err := client.Get(gitHubAPI + "/user")
+	resp, err := getWithContext(ctx, client, gitHubAPI+"/user")
 	if err != nil {
 		return nil, fmt.Errorf("github: fetch user: %w", err)
 	}
@@ -73,7 +73,7 @@ func (p *githubProvider) userInfo(ctx context.Context, token *oauth2.Token) (*Us
 	// /user shows the public email, which may be empty or unverified;
 	// /user/emails (scope user:email) says which addresses GitHub verified.
 	email, verified := u.Email, false
-	if emails, err := gitHubEmails(client); err == nil {
+	if emails, err := gitHubEmails(ctx, client); err == nil {
 		email, verified = pickGitHubEmail(u.Email, emails)
 	}
 
@@ -105,8 +105,8 @@ func pickGitHubEmail(public string, emails []githubEmailEntry) (string, bool) {
 }
 
 // gitHubEmails lists the user's addresses with their verification state.
-func gitHubEmails(client *http.Client) ([]githubEmailEntry, error) {
-	resp, err := client.Get(gitHubAPI + "/user/emails")
+func gitHubEmails(ctx context.Context, client *http.Client) ([]githubEmailEntry, error) {
+	resp, err := getWithContext(ctx, client, gitHubAPI+"/user/emails")
 	if err != nil {
 		return nil, fmt.Errorf("github: fetch emails: %w", err)
 	}

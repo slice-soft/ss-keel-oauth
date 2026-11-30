@@ -47,7 +47,7 @@ type googleUserResponse struct {
 
 func (p *googleProvider) userInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error) {
 	client := p.cfg.Client(ctx, token)
-	resp, err := client.Get("https://www.googleapis.com/oauth2/v3/userinfo")
+	resp, err := getWithContext(ctx, client, "https://www.googleapis.com/oauth2/v3/userinfo")
 	if err != nil {
 		return nil, fmt.Errorf("google: fetch user info: %w", err)
 	}

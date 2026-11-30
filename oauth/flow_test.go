@@ -19,6 +19,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/slice-soft/ss-keel-core/core"
 	"github.com/slice-soft/ss-keel-core/core/httpx"
 	"github.com/slice-soft/ss-keel-oauth/oauth"
@@ -31,6 +32,7 @@ type fakeGitLab struct {
 	mu          sync.Mutex
 	challenge   string
 	confirmedAt any
+	userDelay   time.Duration
 }
 
 func newFakeGitLab(t *testing.T) *fakeGitLab {
@@ -51,6 +53,13 @@ func newFakeGitLab(t *testing.T) *fakeGitLab {
 		_, _ = io.WriteString(w, `{"access_token":"at","token_type":"bearer"}`)
 	})
 	mux.HandleFunc("/api/v4/user", func(w http.ResponseWriter, r *http.Request) {
+		if f.userDelay > 0 {
+			select {
+			case <-time.After(f.userDelay):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if r.Header.Get("Authorization") != "Bearer at" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -81,6 +90,10 @@ type flow struct {
 }
 
 func newFlow(t *testing.T, mutate func(*oauth.Config)) *flow {
+	return newFlowWith(t, mutate, nil)
+}
+
+func newFlowWith(t *testing.T, mutate func(*oauth.Config), before fiber.Handler) *flow {
 	t.Helper()
 	fake := newFakeGitLab(t)
 	signer := &capturingSigner{}
@@ -95,6 +108,9 @@ func newFlow(t *testing.T, mutate func(*oauth.Config)) *flow {
 		mutate(&cfg)
 	}
 	app := core.New(core.KConfig{DisableHealth: true})
+	if before != nil {
+		app.Fiber().Use(before)
+	}
 	app.RegisterController(oauth.NewController(oauth.New(cfg)))
 	return &flow{app: app, fake: fake, signer: signer}
 }
@@ -328,16 +344,33 @@ func TestFlow_ProviderCallsAreTracedWithoutSecrets(t *testing.T) {
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() { otel.SetTracerProvider(prev); _ = tp.Shutdown(context.Background()) })
 
-	f := newFlow(t, nil)
+	// Stands in for ss-keel-otel's middleware: a request span in UserContext.
+	requestSpan := func(c *fiber.Ctx) error {
+		ctx, span := otel.Tracer("test").Start(c.UserContext(), "request")
+		defer span.End()
+		c.SetUserContext(ctx)
+		return c.Next()
+	}
+	f := newFlowWith(t, nil, requestSpan)
 	state, cookie := f.login(t)
+	spans.Reset()
 	if resp := f.get(t, "/auth/gitlab/callback?code=good-code&state="+state, cookie); resp.StatusCode != 200 {
 		t.Fatalf("callback %d", resp.StatusCode)
+	}
+	var request tracetest.SpanStub
+	for _, s := range spans.GetSpans() {
+		if s.Name == "request" {
+			request = s
+		}
 	}
 	paths := map[string]bool{}
 	for _, s := range spans.GetSpans() {
 		for _, a := range s.Attributes {
 			if a.Key == "url.path" {
 				paths[s.Name+" "+a.Value.AsString()] = true
+				if s.Parent.SpanID() != request.SpanContext.SpanID() {
+					t.Errorf("%s %s is not a child of the request span", s.Name, a.Value.AsString())
+				}
 			}
 			if v := a.Value.Emit(); strings.Contains(v, "good-code") || strings.Contains(v, state) || strings.Contains(v, "secret") {
 				t.Fatalf("span %q leaks %s=%s", s.Name, a.Key, v)
@@ -346,5 +379,18 @@ func TestFlow_ProviderCallsAreTracedWithoutSecrets(t *testing.T) {
 	}
 	if !paths["POST /oauth/token"] || !paths["GET /api/v4/user"] {
 		t.Fatalf("provider spans = %v", paths)
+	}
+}
+
+// HTTPTimeout covers the profile call too: a provider that hangs must not
+// hold the callback.
+func TestFlow_TimeoutAppliesToTheProfileCall(t *testing.T) {
+	f := newFlow(t, func(c *oauth.Config) { c.HTTPTimeout = 300 * time.Millisecond })
+	f.fake.userDelay = 5 * time.Second
+	state, cookie := f.login(t)
+	start := time.Now()
+	resp := f.get(t, "/auth/gitlab/callback?code=good-code&state="+state, cookie)
+	if elapsed := time.Since(start); elapsed > 2*time.Second || resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("got %d after %s, want 502 within ~300ms", resp.StatusCode, elapsed)
 	}
 }

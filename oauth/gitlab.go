@@ -57,7 +57,7 @@ type gitlabUserResponse struct {
 
 func (p *gitlabProvider) userInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error) {
 	client := p.cfg.Client(ctx, token)
-	resp, err := client.Get(p.baseURL + "/api/v4/user")
+	resp, err := getWithContext(ctx, client, p.baseURL+"/api/v4/user")
 	if err != nil {
 		return nil, fmt.Errorf("gitlab: fetch user: %w", err)
 	}
