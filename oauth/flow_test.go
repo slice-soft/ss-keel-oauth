@@ -1,6 +1,8 @@
 package oauth_test
 
 import (
+	"context"
+
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +14,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/slice-soft/ss-keel-core/core"
 	"github.com/slice-soft/ss-keel-core/core/httpx"
@@ -312,5 +318,33 @@ func TestFlow_RelativeRedirectURLFollowsTheRequestHost(t *testing.T) {
 	}
 	if resp.StatusCode != 200 {
 		t.Fatalf("callback on the same host: %d", resp.StatusCode)
+	}
+}
+
+func TestFlow_ProviderCallsAreTracedWithoutSecrets(t *testing.T) {
+	spans := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(spans))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(prev); _ = tp.Shutdown(context.Background()) })
+
+	f := newFlow(t, nil)
+	state, cookie := f.login(t)
+	if resp := f.get(t, "/auth/gitlab/callback?code=good-code&state="+state, cookie); resp.StatusCode != 200 {
+		t.Fatalf("callback %d", resp.StatusCode)
+	}
+	paths := map[string]bool{}
+	for _, s := range spans.GetSpans() {
+		for _, a := range s.Attributes {
+			if a.Key == "url.path" {
+				paths[s.Name+" "+a.Value.AsString()] = true
+			}
+			if v := a.Value.Emit(); strings.Contains(v, "good-code") || strings.Contains(v, state) || strings.Contains(v, "secret") {
+				t.Fatalf("span %q leaks %s=%s", s.Name, a.Key, v)
+			}
+		}
+	}
+	if !paths["POST /oauth/token"] || !paths["GET /api/v4/user"] {
+		t.Fatalf("provider spans = %v", paths)
 	}
 }
