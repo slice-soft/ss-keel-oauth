@@ -277,3 +277,40 @@ func TestFlow_RedirectPutsTheTokenInTheFragment(t *testing.T) {
 		})
 	}
 }
+
+// One configuration, one subdomain per tenant: the callback URL follows the
+// host the login was started on.
+func TestFlow_RelativeRedirectURLFollowsTheRequestHost(t *testing.T) {
+	f := newFlow(t, func(c *oauth.Config) { c.GitLab.RedirectURL = "/auth/gitlab/callback" })
+	req := httptest.NewRequest("GET", "http://cabildo-a.example.org/auth/gitlab", nil)
+	resp, err := f.app.Fiber().Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	if got := loc.Query().Get("redirect_uri"); got != "http://cabildo-a.example.org/auth/gitlab/callback" {
+		t.Fatalf("redirect_uri = %q", got)
+	}
+	var cookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "keel_oauth_gitlab" {
+			cookie = c
+		}
+	}
+	if cookie == nil || cookie.Path != "/auth/gitlab/callback" || cookie.Secure {
+		t.Fatalf("cookie = %+v (plain HTTP request: not Secure)", cookie)
+	}
+	f.fake.mu.Lock()
+	f.fake.challenge = loc.Query().Get("code_challenge")
+	f.fake.mu.Unlock()
+
+	cb := httptest.NewRequest("GET", "http://cabildo-a.example.org/auth/gitlab/callback?code=good-code&state="+loc.Query().Get("state"), nil)
+	cb.AddCookie(cookie)
+	resp, err = f.app.Fiber().Test(cb, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		t.Fatalf("callback on the same host: %d", resp.StatusCode)
+	}
+}

@@ -54,7 +54,7 @@ go get github.com/slice-soft/ss-keel-oauth
 | `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` | Google credentials; empty disables Google |
 | `OAUTH_GITLAB_CLIENT_ID` / `OAUTH_GITLAB_CLIENT_SECRET` | GitLab credentials; empty disables GitLab |
 | `OAUTH_GITLAB_BASE_URL` | GitLab instance (default `https://gitlab.com`; set it for self-managed GitLab) |
-| `OAUTH_REDIRECT_BASE_URL` | Base URL for building callback URLs (e.g. `http://127.0.0.1:7331` in dev, `https://api.myapp.com` in prod) |
+| `OAUTH_REDIRECT_BASE_URL` | Scheme and host of the callback URLs (e.g. `http://127.0.0.1:7331` in dev, `https://api.myapp.com` in prod). Empty: the host of each request, for one subdomain per tenant |
 | `OAUTH_ROUTE_PREFIX` | Route prefix used to expose OAuth login and callback routes (default: `/auth`) |
 | `OAUTH_REDIRECT_ON_SUCCESS` | Optional frontend URL used for browser redirect mode after the JWT is signed |
 | `OAUTH_REDIRECT_TOKEN_PARAM` | Token parameter name in redirect mode (default: `token`) |
