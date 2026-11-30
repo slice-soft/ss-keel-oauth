@@ -89,9 +89,9 @@ func (o *OAuth) LoginHandler(name ProviderName) func(*httpx.Ctx) error {
 	if !ok {
 		return providerNotConfigured(name)
 	}
-	cookie := newFlowCookie(name, p.config().RedirectURL)
-
 	return func(c *httpx.Ctx) error {
+		cfg := requestConfig(c, p.config())
+		cookie := newFlowCookie(name, cfg.RedirectURL)
 		state, err := generateState()
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "failed to generate oauth state")
@@ -99,7 +99,7 @@ func (o *OAuth) LoginHandler(name ProviderName) func(*httpx.Ctx) error {
 		verifier := newVerifier()
 		cookie.set(c.Ctx, state, verifier)
 		o.emit("login", "info", map[string]any{"provider": string(name), "result": "flow_started"})
-		url := p.config().AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(verifier))
+		url := cfg.AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(verifier))
 		return c.Redirect(url)
 	}
 }
@@ -122,15 +122,14 @@ func (o *OAuth) CallbackHandler(name ProviderName) func(*httpx.Ctx) error {
 	if !ok {
 		return providerNotConfigured(name)
 	}
-	cookie := newFlowCookie(name, p.config().RedirectURL)
-
 	fail := func(status int, reason string) error {
 		o.emit("callback", "error", map[string]any{"provider": string(name), "result": "error", "error": reason})
 		return fiber.NewError(status, reason)
 	}
 
 	return func(c *httpx.Ctx) error {
-		wantState, verifier, hasCookie := cookie.take(c.Ctx)
+		cfg := requestConfig(c, p.config())
+		wantState, verifier, hasCookie := newFlowCookie(name, cfg.RedirectURL).take(c.Ctx)
 
 		if providerErr := c.Query("error"); providerErr != "" {
 			return fail(fiber.StatusBadRequest, "oauth provider returned "+sanitizeProviderError(providerErr))
@@ -149,7 +148,7 @@ func (o *OAuth) CallbackHandler(name ProviderName) func(*httpx.Ctx) error {
 		ctx, cancel := context.WithTimeout(c.UserContext(), o.httpTimeout())
 		defer cancel()
 
-		token, err := p.config().Exchange(ctx, code, oauth2.VerifierOption(verifier))
+		token, err := cfg.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 		if err != nil {
 			o.logWarn("CallbackHandler[%s]: exchange failed: %v", name, err)
 			return fail(fiber.StatusUnauthorized, "oauth exchange failed")
@@ -204,6 +203,20 @@ func (o *OAuth) CallbackHandler(name ProviderName) func(*httpx.Ctx) error {
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.JSON(fiber.Map{"token": jwt})
 	}
+}
+
+// requestConfig resolves a relative RedirectURL ("/auth/google/callback")
+// against the request's scheme and host, so one configuration serves every
+// host the API answers on — e.g. one subdomain per tenant. Register each
+// resulting callback URL with the provider. Behind a proxy, configure
+// trusted proxies so the scheme comes from X-Forwarded-Proto.
+func requestConfig(c *httpx.Ctx, base *oauth2.Config) *oauth2.Config {
+	if !strings.HasPrefix(base.RedirectURL, "/") {
+		return base
+	}
+	cfg := *base
+	cfg.RedirectURL = c.Protocol() + "://" + c.Hostname() + base.RedirectURL
+	return &cfg
 }
 
 func (o *OAuth) httpTimeout() time.Duration {

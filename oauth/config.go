@@ -23,7 +23,10 @@ type ProviderConfig struct {
 	// ClientSecret is the OAuth2 application client secret.
 	ClientSecret string
 	// RedirectURL is the callback URL registered in the provider's console.
-	// Example: "https://myapp.com/auth/google/callback"
+	// Example: "https://myapp.com/auth/google/callback". A path such as
+	// "/auth/google/callback" is resolved against each request's scheme and
+	// host (one subdomain per tenant); register every resulting URL with the
+	// provider.
 	RedirectURL string
 	// Scopes overrides the default scopes for this provider.
 	// Leave nil to use provider defaults.
