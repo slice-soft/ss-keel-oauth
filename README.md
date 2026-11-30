@@ -51,10 +51,13 @@ go get github.com/slice-soft/ss-keel-oauth
 |---|---|
 | `OAUTH_GITHUB_CLIENT_ID` | GitHub OAuth2 client ID ([github.com/settings/developers](https://github.com/settings/developers)) |
 | `OAUTH_GITHUB_CLIENT_SECRET` | GitHub OAuth2 client secret |
+| `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` | Google credentials; empty disables Google |
+| `OAUTH_GITLAB_CLIENT_ID` / `OAUTH_GITLAB_CLIENT_SECRET` | GitLab credentials; empty disables GitLab |
+| `OAUTH_GITLAB_BASE_URL` | GitLab instance (default `https://gitlab.com`; set it for self-managed GitLab) |
 | `OAUTH_REDIRECT_BASE_URL` | Base URL for building callback URLs (e.g. `http://127.0.0.1:7331` in dev, `https://api.myapp.com` in prod) |
 | `OAUTH_ROUTE_PREFIX` | Route prefix used to expose OAuth login and callback routes (default: `/auth`) |
 | `OAUTH_REDIRECT_ON_SUCCESS` | Optional frontend URL used for browser redirect mode after the JWT is signed |
-| `OAUTH_REDIRECT_TOKEN_PARAM` | Query parameter name used in redirect mode (default: `token`) |
+| `OAUTH_REDIRECT_TOKEN_PARAM` | Token parameter name in redirect mode (default: `token`) |
 
 ## ⚡️ Quick start
 
@@ -108,9 +111,9 @@ The `data` map includes: `email`, `name`, `avatar_url`, `provider`.
 
 **Mode 1 — JSON** (default, recommended for APIs and mobile): the callback returns `{ "token": "<jwt>" }`.
 
-**Mode 2 — Redirect**: set `RedirectOnSuccess` to redirect the browser to your frontend with the token as a query parameter.
+**Mode 2 — Redirect**: set `RedirectOnSuccess` to redirect the browser to your frontend with the token in the URL **fragment**: `https://myapp.com/auth/done#token=<jwt>`. A fragment is never sent to a server, so the token stays out of access logs and `Referer` headers. Read it with `new URLSearchParams(location.hash.slice(1)).get("token")`, then clear it with `history.replaceState`.
 
-When using `keel add oauth`, enable this mode by setting `OAUTH_REDIRECT_ON_SUCCESS` and optionally overriding `OAUTH_REDIRECT_TOKEN_PARAM`.
+When using `keel add oauth`, enable this mode by setting `OAUTH_REDIRECT_ON_SUCCESS` and optionally overriding `OAUTH_REDIRECT_TOKEN_PARAM`. `RedirectTokenInQuery: true` restores `?token=<jwt>` for clients that cannot read the fragment.
 
 ```go
 oauth.New(oauth.Config{
@@ -120,7 +123,35 @@ oauth.New(oauth.Config{
 })
 ```
 
-> Tokens in query strings appear in access logs and browser history. After reading the token, remove it from the URL with `history.replaceState`.
+---
+
+## 👤 Map the login to your own user
+
+By default the JWT has subject `<provider>:<id>` and the profile as claims. To sign in your own users, set `OnLogin`: it receives the provider profile and returns the subject and claims to sign, or an error to refuse the login (a `*core.KError` keeps its status).
+
+```go
+OnLogin: func(c *httpx.Ctx, info oauth.UserInfo) (string, map[string]any, error) {
+    if !info.EmailVerified {
+        return "", nil, core.Forbidden("verify your email with the provider first")
+    }
+    user, err := users.FindByEmail(c.UserContext(), info.Email)
+    if err != nil {
+        return "", nil, core.Forbidden("no account for this email")
+    }
+    return user.ID, map[string]any{"role": user.Role}, nil
+},
+```
+
+Link accounts only by a **verified** email: `UserInfo.EmailVerified` is false when Google reports `email_verified=false`, GitLab has no `confirmed_at`, or GitHub has not verified the address.
+
+---
+
+## 🛡️ Flow security
+
+- **CSRF (state)**: the login sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` when the callback URL is HTTPS) scoped to the callback path. The callback accepts only the state it holds, then clears it, so a state works once and only in the browser that started the login.
+- **PKCE (S256)**: the authorization code is bound to a verifier stored in that cookie; a stolen code cannot be exchanged elsewhere.
+- Calls to the provider use the request context with a 10s timeout (`HTTPTimeout`).
+- Token responses carry `Cache-Control: no-store`; redirects carry `Referrer-Policy: no-referrer`.
 
 ---
 

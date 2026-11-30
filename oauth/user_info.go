@@ -7,8 +7,11 @@ type UserInfo struct {
 	Provider ProviderName
 	// ID is the provider-specific unique identifier for the user.
 	ID string
-	// Email is the verified primary email address, or empty if not provided.
+	// Email is the user's email address, or empty if not provided.
 	Email string
+	// EmailVerified reports whether the provider verified Email. Never link
+	// an account by an unverified email: anyone can claim one.
+	EmailVerified bool
 	// Name is the display name returned by the provider.
 	Name string
 	// AvatarURL is the profile picture URL, or empty if not provided.

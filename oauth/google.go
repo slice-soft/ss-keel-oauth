@@ -33,13 +33,16 @@ func newGoogleProvider(pc *ProviderConfig) *googleProvider {
 }
 
 func (p *googleProvider) providerName() ProviderName { return ProviderGoogle }
-func (p *googleProvider) config() *oauth2.Config      { return p.cfg }
+func (p *googleProvider) config() *oauth2.Config     { return p.cfg }
 
 type googleUserResponse struct {
 	Sub     string `json:"sub"`
 	Name    string `json:"name"`
 	Email   string `json:"email"`
 	Picture string `json:"picture"`
+	// EmailVerified is false for Google accounts created with a third-party
+	// address that was never confirmed.
+	EmailVerified bool `json:"email_verified"`
 }
 
 func (p *googleProvider) userInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error) {
@@ -60,10 +63,11 @@ func (p *googleProvider) userInfo(ctx context.Context, token *oauth2.Token) (*Us
 	}
 
 	return &UserInfo{
-		Provider:  ProviderGoogle,
-		ID:        u.Sub,
-		Email:     u.Email,
-		Name:      u.Name,
-		AvatarURL: u.Picture,
+		Provider:      ProviderGoogle,
+		ID:            u.Sub,
+		Email:         u.Email,
+		EmailVerified: u.Email != "" && u.EmailVerified,
+		Name:          u.Name,
+		AvatarURL:     u.Picture,
 	}, nil
 }

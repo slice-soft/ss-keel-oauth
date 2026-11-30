@@ -5,20 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"golang.org/x/oauth2"
 )
 
-// gitlabEndpoint is the OAuth2 endpoint for gitlab.com.
-// Self-hosted GitLab instances require a different base URL; update ProviderConfig.RedirectURL
-// accordingly and fork the provider if you need a custom token endpoint.
-var gitlabEndpoint = oauth2.Endpoint{
-	AuthURL:  "https://gitlab.com/oauth/authorize",
-	TokenURL: "https://gitlab.com/oauth/token",
-}
+const gitlabDefaultBaseURL = "https://gitlab.com"
 
 type gitlabProvider struct {
-	cfg *oauth2.Config
+	cfg     *oauth2.Config
+	baseURL string
 }
 
 var _ provider = (*gitlabProvider)(nil)
@@ -28,30 +24,40 @@ func newGitLabProvider(pc *ProviderConfig) *gitlabProvider {
 	if len(scopes) == 0 {
 		scopes = []string{"read_user"}
 	}
+	base := strings.TrimRight(strings.TrimSpace(pc.BaseURL), "/")
+	if base == "" {
+		base = gitlabDefaultBaseURL
+	}
 	return &gitlabProvider{
+		baseURL: base,
 		cfg: &oauth2.Config{
 			ClientID:     pc.ClientID,
 			ClientSecret: pc.ClientSecret,
 			RedirectURL:  pc.RedirectURL,
 			Scopes:       scopes,
-			Endpoint:     gitlabEndpoint,
+			Endpoint: oauth2.Endpoint{
+				AuthURL:  base + "/oauth/authorize",
+				TokenURL: base + "/oauth/token",
+			},
 		},
 	}
 }
 
 func (p *gitlabProvider) providerName() ProviderName { return ProviderGitLab }
-func (p *gitlabProvider) config() *oauth2.Config      { return p.cfg }
+func (p *gitlabProvider) config() *oauth2.Config     { return p.cfg }
 
 type gitlabUserResponse struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
 	Email     string `json:"email"`
 	AvatarURL string `json:"avatar_url"`
+	// ConfirmedAt is null until the user confirms their email.
+	ConfirmedAt *string `json:"confirmed_at"`
 }
 
 func (p *gitlabProvider) userInfo(ctx context.Context, token *oauth2.Token) (*UserInfo, error) {
 	client := p.cfg.Client(ctx, token)
-	resp, err := client.Get("https://gitlab.com/api/v4/user")
+	resp, err := client.Get(p.baseURL + "/api/v4/user")
 	if err != nil {
 		return nil, fmt.Errorf("gitlab: fetch user: %w", err)
 	}
@@ -67,10 +73,11 @@ func (p *gitlabProvider) userInfo(ctx context.Context, token *oauth2.Token) (*Us
 	}
 
 	return &UserInfo{
-		Provider:  ProviderGitLab,
-		ID:        fmt.Sprintf("%d", u.ID),
-		Email:     u.Email,
-		Name:      u.Name,
-		AvatarURL: u.AvatarURL,
+		Provider:      ProviderGitLab,
+		ID:            fmt.Sprintf("%d", u.ID),
+		Email:         u.Email,
+		EmailVerified: u.Email != "" && u.ConfirmedAt != nil && *u.ConfirmedAt != "",
+		Name:          u.Name,
+		AvatarURL:     u.AvatarURL,
 	}, nil
 }
