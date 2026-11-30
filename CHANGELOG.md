@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.12.0...v1.13.0) (2026-11-30)
+
+
+### Features
+
+* relative RedirectURL resolved per request host ([#38](https://github.com/slice-soft/ss-keel-oauth/issues/38)) ([add55c1](https://github.com/slice-soft/ss-keel-oauth/commit/add55c1ab95e13588a1f3d2b491253443d53925b))
+
 ## [1.12.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.11.1...v1.12.0) (2026-11-30)
 
 
