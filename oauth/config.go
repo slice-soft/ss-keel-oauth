@@ -1,6 +1,11 @@
 package oauth
 
-import "github.com/slice-soft/ss-keel-core/contracts"
+import (
+	"time"
+
+	"github.com/slice-soft/ss-keel-core/contracts"
+	"github.com/slice-soft/ss-keel-core/core/httpx"
+)
 
 // ProviderName identifies an OAuth2 provider.
 type ProviderName string
@@ -23,7 +28,17 @@ type ProviderConfig struct {
 	// Scopes overrides the default scopes for this provider.
 	// Leave nil to use provider defaults.
 	Scopes []string
+	// BaseURL points GitLab at a self-managed instance, e.g.
+	// "https://gitlab.example.com". Empty uses gitlab.com. Ignored by Google
+	// and GitHub.
+	BaseURL string
 }
+
+// LoginFunc maps a provider identity to the application's own user. It runs
+// in the callback after the provider confirmed the user. Return the subject
+// and claims of the JWT to issue, or an error to refuse the login (a
+// *core.KError keeps its status, e.g. core.Forbidden).
+type LoginFunc func(c *httpx.Ctx, info UserInfo) (subject string, claims map[string]any, err error)
 
 // Config is the top-level configuration for the OAuth addon.
 type Config struct {
@@ -40,14 +55,28 @@ type Config struct {
 	// Logger is optional. Warn-level output is suppressed when nil.
 	Logger contracts.Logger
 
+	// OnLogin, when set, decides the JWT issued after a successful flow — for
+	// example to find the local user by a verified email. When nil the JWT has
+	// subject "<provider>:<id>" and the profile as claims.
+	OnLogin LoginFunc
+
 	// RedirectOnSuccess, when non-empty, causes the callback handler to redirect
-	// the browser to this URL with the signed JWT appended as a query parameter.
+	// the browser to this URL with the signed JWT in the URL fragment
+	// (https://myapp.com/auth/done#token=<jwt>): a fragment is never sent to a
+	// server, so the token stays out of access logs and Referer headers.
 	// When empty the handler returns JSON: {"token": "<jwt>"}.
-	// Example: "https://myapp.com/auth/done"
 	RedirectOnSuccess string
 
-	// RedirectTokenParam is the query parameter name used in the redirect URL
-	// when RedirectOnSuccess is set. Defaults to "token".
-	// Example: set to "access_token" → https://myapp.com/auth/done?access_token=<jwt>
+	// RedirectTokenParam is the parameter name in the redirect URL.
+	// Defaults to "token".
 	RedirectTokenParam string
+
+	// RedirectTokenInQuery puts the token in the query string instead of the
+	// fragment (?token=<jwt>), the behaviour before v1.12. Only for clients
+	// that cannot read the fragment.
+	RedirectTokenInQuery bool
+
+	// HTTPTimeout bounds each call to the provider (token exchange, profile).
+	// Defaults to 10s.
+	HTTPTimeout time.Duration
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -75,6 +76,10 @@ func providerConfigReady(pc *ProviderConfig) bool {
 // LoginHandler returns a handler that redirects the browser to the
 // provider's OAuth2 authorization page.
 //
+// It sets a short-lived cookie with a random state and a PKCE verifier; the
+// callback accepts only a request that returns the same state from the same
+// browser.
+//
 // Use NewController to register all routes at once, or call this directly
 // if you need a custom route path:
 //
@@ -84,32 +89,29 @@ func (o *OAuth) LoginHandler(name ProviderName) func(*httpx.Ctx) error {
 	if !ok {
 		return providerNotConfigured(name)
 	}
+	cookie := newFlowCookie(name, p.config().RedirectURL)
 
 	return func(c *httpx.Ctx) error {
 		state, err := generateState()
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "failed to generate oauth state")
 		}
-		o.tryEmit(contracts.PanelEvent{
-			Timestamp: time.Now(),
-			AddonID:   "oauth",
-			Label:     "login",
-			Level:     "info",
-			Detail: map[string]any{
-				"provider": string(name),
-				"result":   "flow_started",
-			},
-		})
-		url := p.config().AuthCodeURL(state, oauth2.AccessTypeOnline)
+		verifier := newVerifier()
+		cookie.set(c.Ctx, state, verifier)
+		o.emit("login", "info", map[string]any{"provider": string(name), "result": "flow_started"})
+		url := p.config().AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(verifier))
 		return c.Redirect(url)
 	}
 }
 
 // CallbackHandler returns a handler that:
-//  1. Exchanges the authorization code for an OAuth2 token.
-//  2. Fetches the normalized UserInfo from the provider.
-//  3. Signs a JWT via Config.Signer — subject: "<provider>:<user-id>".
-//  4. Returns JSON {"token": "<jwt>"} or redirects to Config.RedirectOnSuccess?token=<jwt>.
+//  1. Checks the state against the login cookie (CSRF) and clears it.
+//  2. Exchanges the authorization code, with the PKCE verifier, for a token.
+//  3. Fetches the normalized UserInfo from the provider.
+//  4. Signs a JWT via Config.Signer — Config.OnLogin decides its subject and
+//     claims; by default subject "<provider>:<user-id>".
+//  5. Returns JSON {"token": "<jwt>"} or redirects to
+//     Config.RedirectOnSuccess#token=<jwt>.
 //
 // Use NewController to register all routes at once, or call this directly
 // if you need a custom route path:
@@ -120,104 +122,114 @@ func (o *OAuth) CallbackHandler(name ProviderName) func(*httpx.Ctx) error {
 	if !ok {
 		return providerNotConfigured(name)
 	}
+	cookie := newFlowCookie(name, p.config().RedirectURL)
+
+	fail := func(status int, reason string) error {
+		o.emit("callback", "error", map[string]any{"provider": string(name), "result": "error", "error": reason})
+		return fiber.NewError(status, reason)
+	}
 
 	return func(c *httpx.Ctx) error {
+		wantState, verifier, hasCookie := cookie.take(c.Ctx)
+
+		if providerErr := c.Query("error"); providerErr != "" {
+			return fail(fiber.StatusBadRequest, "oauth provider returned "+sanitizeProviderError(providerErr))
+		}
 		code := c.Query("code")
 		if code == "" {
-			o.tryEmit(contracts.PanelEvent{
-				Timestamp: time.Now(),
-				AddonID:   "oauth",
-				Label:     "callback",
-				Level:     "error",
-				Detail: map[string]any{
-					"provider": string(name),
-					"result":   "error",
-					"error":    "missing oauth code",
-				},
-			})
-			return fiber.NewError(fiber.StatusBadRequest, "missing oauth code")
+			return fail(fiber.StatusBadRequest, "missing oauth code")
+		}
+		if !hasCookie {
+			return fail(fiber.StatusBadRequest, "oauth state cookie missing or expired; start the login again")
+		}
+		if !statesEqual(c.Query("state"), wantState) {
+			return fail(fiber.StatusUnauthorized, "oauth state mismatch")
 		}
 
-		token, err := p.config().Exchange(context.Background(), code)
+		ctx, cancel := context.WithTimeout(c.UserContext(), o.httpTimeout())
+		defer cancel()
+
+		token, err := p.config().Exchange(ctx, code, oauth2.VerifierOption(verifier))
 		if err != nil {
 			o.logWarn("CallbackHandler[%s]: exchange failed: %v", name, err)
-			o.tryEmit(contracts.PanelEvent{
-				Timestamp: time.Now(),
-				AddonID:   "oauth",
-				Label:     "callback",
-				Level:     "error",
-				Detail: map[string]any{
-					"provider": string(name),
-					"result":   "error",
-					"error":    "exchange failed",
-				},
-			})
-			return fiber.NewError(fiber.StatusUnauthorized, "oauth exchange failed")
+			return fail(fiber.StatusUnauthorized, "oauth exchange failed")
 		}
 
-		userInfo, err := p.userInfo(context.Background(), token)
+		userInfo, err := p.userInfo(ctx, token)
 		if err != nil {
 			o.logWarn("CallbackHandler[%s]: user info failed: %v", name, err)
-			o.tryEmit(contracts.PanelEvent{
-				Timestamp: time.Now(),
-				AddonID:   "oauth",
-				Label:     "callback",
-				Level:     "error",
-				Detail: map[string]any{
-					"provider": string(name),
-					"result":   "error",
-					"error":    "failed to fetch user info",
-				},
-			})
-			return fiber.NewError(fiber.StatusInternalServerError, "failed to fetch user info")
+			return fail(fiber.StatusBadGateway, "failed to fetch user info")
 		}
 
 		subject := fmt.Sprintf("%s:%s", name, userInfo.ID)
 		claims := map[string]any{
-			"email":      userInfo.Email,
-			"name":       userInfo.Name,
-			"avatar_url": userInfo.AvatarURL,
-			"provider":   string(userInfo.Provider),
+			"email":          userInfo.Email,
+			"email_verified": userInfo.EmailVerified,
+			"name":           userInfo.Name,
+			"avatar_url":     userInfo.AvatarURL,
+			"provider":       string(userInfo.Provider),
+		}
+		if o.cfg.OnLogin != nil {
+			subject, claims, err = o.cfg.OnLogin(c, *userInfo)
+			if err != nil {
+				o.emit("callback", "warn", map[string]any{"provider": string(name), "user_id": userInfo.ID, "result": "rejected"})
+				return err
+			}
 		}
 
 		jwt, err := o.cfg.Signer.Sign(subject, claims)
 		if err != nil {
 			o.logWarn("CallbackHandler[%s]: sign failed: %v", name, err)
-			o.tryEmit(contracts.PanelEvent{
-				Timestamp: time.Now(),
-				AddonID:   "oauth",
-				Label:     "callback",
-				Level:     "error",
-				Detail: map[string]any{
-					"provider": string(name),
-					"result":   "error",
-					"error":    "token signing failed",
-				},
-			})
-			return fiber.NewError(fiber.StatusInternalServerError, "token signing failed")
+			return fail(fiber.StatusInternalServerError, "token signing failed")
 		}
 
-		o.tryEmit(contracts.PanelEvent{
-			Timestamp: time.Now(),
-			AddonID:   "oauth",
-			Label:     "callback",
-			Level:     "info",
-			Detail: map[string]any{
-				"provider": string(name),
-				"user_id":  userInfo.ID,
-				"result":   "ok",
-			},
-		})
+		o.emit("callback", "info", map[string]any{"provider": string(name), "user_id": userInfo.ID, "result": "ok"})
 
 		if o.cfg.RedirectOnSuccess != "" {
 			param := o.cfg.RedirectTokenParam
 			if param == "" {
 				param = "token"
 			}
-			return c.Redirect(o.cfg.RedirectOnSuccess + "?" + param + "=" + jwt)
+			sep := "#"
+			if o.cfg.RedirectTokenInQuery {
+				sep = "?"
+				if strings.Contains(o.cfg.RedirectOnSuccess, "?") {
+					sep = "&"
+				}
+			}
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			c.Set("Referrer-Policy", "no-referrer")
+			return c.Redirect(o.cfg.RedirectOnSuccess + sep + url.QueryEscape(param) + "=" + url.QueryEscape(jwt))
 		}
+		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.JSON(fiber.Map{"token": jwt})
 	}
+}
+
+func (o *OAuth) httpTimeout() time.Duration {
+	if o.cfg.HTTPTimeout > 0 {
+		return o.cfg.HTTPTimeout
+	}
+	return 10 * time.Second
+}
+
+func (o *OAuth) emit(label, level string, detail map[string]any) {
+	o.tryEmit(contracts.PanelEvent{Timestamp: time.Now(), AddonID: "oauth", Label: label, Level: level, Detail: detail})
+}
+
+// sanitizeProviderError keeps the error code a provider sends back (e.g.
+// access_denied) short and printable before it reaches a response.
+func sanitizeProviderError(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if b.Len() >= 64 {
+			break
+		}
+		if r == '_' || r == '-' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func (o *OAuth) logWarn(format string, args ...interface{}) {
