@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.2](https://github.com/slice-soft/ss-keel-oauth/compare/v1.14.1...v1.14.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* profile calls honour the callback timeout and trace ([#44](https://github.com/slice-soft/ss-keel-oauth/issues/44)) ([3249c49](https://github.com/slice-soft/ss-keel-oauth/commit/3249c49dd073960d1b5527d7db7bbe0ecc86fef7))
+
 ## [1.14.1](https://github.com/slice-soft/ss-keel-oauth/compare/v1.14.0...v1.14.1) (2026-11-30)
 
 
