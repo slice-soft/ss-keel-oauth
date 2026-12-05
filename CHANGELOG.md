@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/slice-soft/ss-keel-oauth/compare/v1.15.0...v1.15.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** require ss-keel-core v0.17.0 ([#48](https://github.com/slice-soft/ss-keel-oauth/issues/48)) ([d58565b](https://github.com/slice-soft/ss-keel-oauth/commit/d58565bc8ee5248bcee04a4a8b72bc22bc710bdc))
+
 ## [1.15.0](https://github.com/slice-soft/ss-keel-oauth/compare/v1.14.2...v1.15.0) (2026-11-30)
 
 
